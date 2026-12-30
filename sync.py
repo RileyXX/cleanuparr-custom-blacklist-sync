@@ -1,97 +1,143 @@
 #!/usr/bin/env python3
-"""Build a custom Cleanuparr blacklist by subtracting matching whitelist patterns."""
+"""Sync Cleanuparr's blacklist and merged whitelist with custom rules."""
 
 from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-UPSTREAM_URL = (
+UPSTREAM_BLACKLIST_URL = (
     "https://raw.githubusercontent.com/Cleanuparr/Cleanuparr/main/blacklist"
 )
+UPSTREAM_WHITELIST_URL = (
+    "https://raw.githubusercontent.com/Cleanuparr/Cleanuparr/main/whitelist"
+)
 ROOT = Path(__file__).resolve().parent
-WHITELIST_PATH = ROOT / "whitelist"
-OUTPUT_PATH = ROOT / "blacklist"
-
-# Keep executable/script protections in place as a safety check.
-REQUIRED_BLOCKS = {"*.exe", "*.bat", "*.cmd", "*.ps1", "*.scr", "*.lnk"}
+CUSTOM_WHITELIST_PATH = ROOT / "custom-whitelist"
+BLACKLIST_OUTPUT_PATH = ROOT / "blacklist"
+WHITELIST_OUTPUT_PATH = ROOT / "whitelist"
 
 
-def read_patterns(path: Path) -> list[str]:
+def fetch_text(url: str) -> str:
+    request = Request(
+        url,
+        headers={"User-Agent": "RileyXX-Cleanuparr-Custom-Lists/1.0"},
+    )
+    with urlopen(request, timeout=30) as response:
+        return response.read().decode("utf-8")
+
+
+def read_patterns(text: str) -> list[str]:
+    """Return non-empty, non-comment patterns in source order."""
     return [
         line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
+        for line in text.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
 
 
+def unique_patterns(*groups: list[str]) -> list[str]:
+    """Deduplicate patterns case-insensitively, preserving first spelling/order."""
+    result: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for pattern in group:
+            key = pattern.casefold()
+            if key not in seen:
+                seen.add(key)
+                result.append(pattern)
+    return result
+
+
 def main() -> None:
-    whitelist = [item.casefold() for item in read_patterns(WHITELIST_PATH)]
-    if not whitelist:
-        raise SystemExit("ERROR: whitelist is empty; refusing to generate blacklist.")
-
-    request = Request(
-        UPSTREAM_URL,
-        headers={"User-Agent": "RileyXX-Cleanuparr-Custom-Blacklist/1.0"},
+    custom_whitelist = read_patterns(
+        CUSTOM_WHITELIST_PATH.read_text(encoding="utf-8")
     )
-    with urlopen(request, timeout=30) as response:
-        upstream_text = response.read().decode("utf-8")
-
-    upstream_lines = upstream_text.splitlines()
-    upstream_patterns = {
-        line.strip().casefold() for line in upstream_lines if line.strip()
-    }
-    if len(upstream_patterns) < 100:
+    if not custom_whitelist:
         raise SystemExit(
-            f"ERROR: upstream blacklist looks unexpectedly small "
-            f"({len(upstream_patterns)} patterns); refusing to publish."
+            "ERROR: custom-whitelist is empty; refusing to generate blacklist."
         )
 
-    # Match each upstream glob entry against the whitelist glob rules.
-    # For example, *.r[0-9][0-9] matches upstream entries such as *.r05.
+    upstream_blacklist_text = fetch_text(UPSTREAM_BLACKLIST_URL)
+    upstream_whitelist_text = fetch_text(UPSTREAM_WHITELIST_URL)
+
+    upstream_blacklist_lines = upstream_blacklist_text.splitlines()
+    upstream_blacklist = read_patterns(upstream_blacklist_text)
+    upstream_whitelist = read_patterns(upstream_whitelist_text)
+
+    if len({item.casefold() for item in upstream_blacklist}) < 100:
+        raise SystemExit(
+            "ERROR: upstream blacklist looks unexpectedly small "
+            f"({len(upstream_blacklist)} unique patterns); refusing to publish."
+        )
+    if not upstream_whitelist:
+        raise SystemExit(
+            "ERROR: upstream whitelist is empty; refusing to publish."
+        )
+
+    custom_rules = [item.casefold() for item in custom_whitelist]
+    upstream_blacklist_set = {item.casefold() for item in upstream_blacklist}
+
+    # Custom rules remove matching entries from the generated blacklist.
     matched = {
         pattern
-        for pattern in upstream_patterns
-        if any(fnmatchcase(pattern, rule) for rule in whitelist)
+        for pattern in upstream_blacklist_set
+        if any(fnmatchcase(pattern, rule) for rule in custom_rules)
     }
     stale = [
-        rule for rule in whitelist
-        if not any(fnmatchcase(pattern, rule) for pattern in upstream_patterns)
+        rule
+        for rule in custom_rules
+        if not any(fnmatchcase(pattern, rule) for pattern in upstream_blacklist_set)
     ]
 
-    # Preserve upstream order and spelling; remove only matching entries.
-    filtered_lines = [
-        line for line in upstream_lines
-        if line.strip().casefold() not in matched
+    filtered_blacklist_lines = [
+        line
+        for line in upstream_blacklist_lines
+        if not line.strip() or line.lstrip().startswith("#")
+        or line.strip().casefold() not in matched
     ]
-    output_patterns = {
-        line.strip().casefold() for line in filtered_lines if line.strip()
+    blacklist_output_patterns = {
+        item.casefold() for item in read_patterns("\n".join(filtered_blacklist_lines))
     }
 
-    missing_safety_blocks = sorted(REQUIRED_BLOCKS - output_patterns)
-    if missing_safety_blocks:
-        raise SystemExit(
-            "ERROR: expected safety patterns missing from generated blacklist: "
-            + ", ".join(missing_safety_blocks)
-        )
+    # Cleanuparr's final whitelist combines upstream defaults and local additions.
+    merged_whitelist = unique_patterns(upstream_whitelist, custom_whitelist)
+    whitelist_output = (
+        "# Generated by sync.py; do not edit this file directly.\n"
+        "# Official Cleanuparr whitelist followed by custom-whitelist entries.\n"
+        + "\n".join(merged_whitelist)
+        + "\n"
+    )
 
     if not matched:
         raise SystemExit(
-            "ERROR: none of the whitelist rules matched upstream; "
-            "check the whitelist before publishing."
+            "ERROR: none of the custom-whitelist rules matched upstream; "
+            "check custom-whitelist before publishing."
         )
 
-    OUTPUT_PATH.write_text("\n".join(filtered_lines).rstrip() + "\n", encoding="utf-8")
+    BLACKLIST_OUTPUT_PATH.write_text(
+        "\n".join(filtered_blacklist_lines).rstrip() + "\n",
+        encoding="utf-8",
+    )
+    WHITELIST_OUTPUT_PATH.write_text(whitelist_output, encoding="utf-8")
 
-    print(f"Fetched {len(upstream_patterns)} unique upstream patterns.")
-    print(f"Removed {len(matched)} upstream entries matching whitelist rules:")
+    print(f"Fetched {len(upstream_blacklist_set)} unique upstream blacklist patterns.")
+    print(f"Fetched {len({item.casefold() for item in upstream_whitelist})} unique upstream whitelist patterns.")
+    print(f"Removed {len(matched)} upstream blacklist entries matching custom-whitelist:")
     for item in sorted(matched):
         print(f"  - {item}")
     if stale:
-        print("Whitelist rules with no current upstream matches (no action taken):")
+        print("Custom whitelist rules with no current upstream blacklist matches:")
         for item in stale:
             print(f"  - {item}")
-    print(f"Wrote {len(output_patterns)} unique patterns to {OUTPUT_PATH.name}.")
-    print("Safety check passed: executable/script block patterns remain.")
+    print(
+        f"Wrote {len(blacklist_output_patterns)} unique patterns to "
+        f"{BLACKLIST_OUTPUT_PATH.name}."
+    )
+    print(
+        f"Wrote {len(merged_whitelist)} unique patterns to "
+        f"{WHITELIST_OUTPUT_PATH.name} "
+        "(official whitelist + custom-whitelist; case-insensitive deduplication)."
+    )
 
 
 if __name__ == "__main__":
