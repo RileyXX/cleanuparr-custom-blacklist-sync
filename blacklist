@@ -129,7 +129,6 @@
 *.coffee
 *.com
 *.command
-*.comppkg.hauptwerk.rar
 *.comppkg_hauptwerk_rar
 *.conda
 *.conf
@@ -655,7 +654,6 @@
 *.tar.lzma
 *.tar.xz
 *.tar.z
-*.tar.zip
 *.taz
 *.tbl
 *.tbz
