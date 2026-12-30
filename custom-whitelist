@@ -1,0 +1,17 @@
+# Common archive formats supported by Unpackerr.
+# Rules match upstream Cleanuparr blacklist entries, not downloaded filenames.
+
+# Legacy multipart RAR volumes (.r0-.r9 and .r00-.r99); modern .partNN.rar
+# names are covered by *.rar.
+*.r[0-9]
+*.r[0-9][0-9]
+*.rar
+
+# Multipart ZIP volumes (.z00-.z99), plus ZIP and ZIPX.
+*.z[0-9][0-9]
+*.zip
+*.zipx
+
+# 7-Zip archives and numbered split volumes (.7z.001, .7z.002, etc.).
+*.7z
+*.7z.[0-9][0-9][0-9]
