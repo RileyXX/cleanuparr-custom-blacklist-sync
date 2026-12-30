@@ -1,4 +1,4 @@
-name: Sync Cleanuparr blacklist
+name: Sync Cleanuparr lists
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: sync-cleanuparr-blacklist
+  group: sync-cleanuparr-lists
   cancel-in-progress: false
 
 jobs:
@@ -26,18 +26,18 @@ jobs:
         with:
           python-version: "3.x"
 
-      - name: Generate custom blacklist
+      - name: Generate custom blacklist and merged whitelist
         run: python sync.py
 
-      - name: Commit updated blacklist
+      - name: Commit updated generated lists
         run: |
-          if git diff --quiet -- blacklist; then
-            echo "Blacklist is already up to date."
+          if git diff --quiet -- blacklist whitelist; then
+            echo "Generated lists are already up to date."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add blacklist
-          git commit -m "Update generated Cleanuparr blacklist"
+          git add blacklist whitelist
+          git commit -m "Update generated Cleanuparr lists"
           git push
