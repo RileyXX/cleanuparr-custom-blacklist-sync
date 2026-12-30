@@ -1,0 +1,22 @@
+# Exact patterns from the official Cleanuparr blacklist.
+# These allow multipart RAR and ZIP archives to pass through.
+# The sync script removes only exact matching lines from the upstream list.
+
+*.r0
+*.r00
+*.r01
+*.r02
+*.r03
+*.r04
+*.r1
+*.r2
+*.r21
+*.r30
+*.rar
+*.z00
+*.z01
+*.z02
+*.z03
+*.z04
+*.zip
+*.zipx
