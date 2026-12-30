@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build a custom Cleanuparr blacklist by subtracting exact whitelist entries."""
+"""Build a custom Cleanuparr blacklist by subtracting matching whitelist patterns."""
 
+from fnmatch import fnmatchcase
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -24,7 +25,7 @@ def read_patterns(path: Path) -> list[str]:
 
 
 def main() -> None:
-    whitelist = read_patterns(WHITELIST_PATH)
+    whitelist = [item.casefold() for item in read_patterns(WHITELIST_PATH)]
     if not whitelist:
         raise SystemExit("ERROR: whitelist is empty; refusing to generate blacklist.")
 
@@ -36,23 +37,35 @@ def main() -> None:
         upstream_text = response.read().decode("utf-8")
 
     upstream_lines = upstream_text.splitlines()
-    upstream_patterns = {line.strip().casefold() for line in upstream_lines if line.strip()}
+    upstream_patterns = {
+        line.strip().casefold() for line in upstream_lines if line.strip()
+    }
     if len(upstream_patterns) < 100:
         raise SystemExit(
             f"ERROR: upstream blacklist looks unexpectedly small "
             f"({len(upstream_patterns)} patterns); refusing to publish."
         )
 
-    whitelist_set = {item.casefold() for item in whitelist}
-    matched = whitelist_set & upstream_patterns
-    stale = sorted(whitelist_set - upstream_patterns)
+    # Match each upstream glob entry against the whitelist glob rules.
+    # For example, *.r[0-9][0-9] matches upstream entries such as *.r05.
+    matched = {
+        pattern
+        for pattern in upstream_patterns
+        if any(fnmatchcase(pattern, rule) for rule in whitelist)
+    }
+    stale = [
+        rule for rule in whitelist
+        if not any(fnmatchcase(pattern, rule) for pattern in upstream_patterns)
+    ]
 
-    # Preserve upstream order and spelling; subtract exact entries only.
+    # Preserve upstream order and spelling; remove only matching entries.
     filtered_lines = [
         line for line in upstream_lines
-        if line.strip().casefold() not in whitelist_set
+        if line.strip().casefold() not in matched
     ]
-    output_patterns = {line.strip().casefold() for line in filtered_lines if line.strip()}
+    output_patterns = {
+        line.strip().casefold() for line in filtered_lines if line.strip()
+    }
 
     missing_safety_blocks = sorted(REQUIRED_BLOCKS - output_patterns)
     if missing_safety_blocks:
@@ -61,20 +74,20 @@ def main() -> None:
             + ", ".join(missing_safety_blocks)
         )
 
-    if matched == set():
+    if not matched:
         raise SystemExit(
-            "ERROR: none of the whitelist entries matched upstream; "
+            "ERROR: none of the whitelist rules matched upstream; "
             "check the whitelist before publishing."
         )
 
     OUTPUT_PATH.write_text("\n".join(filtered_lines).rstrip() + "\n", encoding="utf-8")
 
     print(f"Fetched {len(upstream_patterns)} unique upstream patterns.")
-    print(f"Removed {len(matched)} exact whitelist entries:")
+    print(f"Removed {len(matched)} upstream entries matching whitelist rules:")
     for item in sorted(matched):
         print(f"  - {item}")
     if stale:
-        print("Whitelist entries not currently present upstream (no action taken):")
+        print("Whitelist rules with no current upstream matches (no action taken):")
         for item in stale:
             print(f"  - {item}")
     print(f"Wrote {len(output_patterns)} unique patterns to {OUTPUT_PATH.name}.")
