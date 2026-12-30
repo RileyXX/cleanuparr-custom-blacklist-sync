@@ -1,230 +1,171 @@
-# Cleanuparr custom blacklist
+# Cleanuparr custom blacklist and whitelist
 
-A community-maintained Cleanuparr blacklist that allows selected common archive formats through Cleanuparr's Malware Blocker for Unpackerr, while retaining the rest of Cleanuparr's upstream blacklist and syncing upstream changes automatically.
+A community-maintained set of Cleanuparr lists. The automation syncs both official upstream lists, removes selected archive patterns from the generated blacklist, and combines the official whitelist with this repository's custom whitelist entries.
 
-This is not an official Cleanuparr project, and allowing an archive format does not make an archive or its contents safe.
-
-## Contents
-
-- [Purpose](#purpose)
-- [How it works](#how-it-works)
-- [Whitelisted archive patterns](#whitelisted-archive-patterns)
-- [Configure Cleanuparr](#configure-cleanuparr)
-- [Private torrent recommendation](#private-torrent-recommendation)
-- [Workflow schedule](#workflow-schedule)
-- [Maintaining this repository](#maintaining-this-repository)
-- [Create your own repository](#create-your-own-repository)
-- [Security notes and limitations](#security-notes-and-limitations)
-
-## Purpose
-
-This project provides a maintained Cleanuparr blacklist that allows common archive files to pass through Cleanuparr's Malware Blocker so they can be processed by [Unpackerr](https://github.com/unpackerr/unpackerr), while keeping the rest of Cleanuparr's upstream blocklist protections and automatically syncing future upstream changes.
-
-Unpackerr monitors completed downloads and extracts supported archives for your *arr applications. This custom list is intended to avoid Cleanuparr blocking common archive volumes before Unpackerr can process them.
+This is not an official Cleanuparr project. Allowing an archive format does not make the archive or its contents safe.
 
 ## How it works
 
-GitHub Actions fetches the official [Cleanuparr blacklist](https://github.com/Cleanuparr/Cleanuparr/blob/main/blacklist), removes upstream entries matched by the glob rules in `whitelist`, and commits the generated `blacklist` when it changes.
+GitHub Actions runs `sync.py` on pushes to `main`, manually, and every six hours. The script fetches the official [Cleanuparr blacklist](https://github.com/Cleanuparr/Cleanuparr/blob/main/blacklist) and [Cleanuparr whitelist](https://github.com/Cleanuparr/Cleanuparr/blob/main/whitelist), then generates two files:
 
-The sync script (`sync.py`) performs checks before generating the output. Among other things, it verifies that the upstream list is a plausible size, that whitelist patterns match entries, and that important executable/script protections remain present. It reports which entries were removed and any whitelist patterns that currently match nothing.
+- **`blacklist`** — the official upstream blacklist with entries matching patterns in `custom-whitelist` removed.
+- **`whitelist`** — the official upstream whitelist followed by entries from `custom-whitelist`, with duplicate patterns removed case-insensitively.
 
-Only upstream entries matching the configured archive patterns are removed. Other upstream entries are retained in their original order. The generated `blacklist` is the file to use in Cleanuparr; do not edit it by hand because the next sync will regenerate it.
+The generated files are committed automatically when either changes. Do not edit `blacklist` or the generated `whitelist` by hand; edit `custom-whitelist` instead.
 
-## Whitelisted archive patterns
+The custom patterns serve two related purposes: they remove matching entries from the generated blacklist and are also added to the final whitelist. The official upstream whitelist is merged into the final whitelist, but it is not used to filter the blacklist.
 
-The whitelist is deliberately limited to common archive formats:
+The script checks that the upstream blacklist is a plausible size, that the upstream whitelist is not empty, and that at least one custom pattern matches the upstream blacklist. It reports custom patterns that currently match nothing. It does not enforce a separate required list of executable or script block patterns.
 
-- **RAR:** `*.rar`, legacy `.r0`-`.r9` and `.r00`-`.r99` volume patterns.
+## Custom archive patterns
+
+The current `custom-whitelist` is deliberately limited to common archive formats:
+
+- **RAR:** `*.rar`, legacy `.r0`-`.r9` and `.r00`-`.r99` volume patterns. Modern multipart names such as `.part01.rar` end in `.rar`.
 - **ZIP/ZIPX:** `*.zip`, `*.zipx`, and legacy `.z00`-`.z99` volume patterns.
 - **7-Zip:** `*.7z` and numbered split volumes such as `.7z.001` and `.7z.002`.
 
-Modern multipart RAR names such as `.part01.rar` and `.part001.rar` end in `.rar`, so they are covered. Generic numbered files such as `.001`, ISO/IMG images, executables, scripts, and less common archive formats remain blocked.
+Generic numbered files such as `.001`, ISO/IMG images, executables, scripts, and less common archive formats are not included in the custom whitelist.
 
-Important: whitelist patterns are matched against entries in the upstream Cleanuparr blacklist, not directly against every downloaded filename. The generated list is a filename-pattern blacklist, not a content scanner.
-
-The sync script checks that common executable/script protections (`*.exe`, `*.bat`, `*.cmd`, `*.ps1`, `*.scr`, and `*.lnk`) remain in the generated blacklist. It also reports whitelist rules that currently match no upstream entries.
+Patterns are matched against entries in Cleanuparr's upstream blacklist, not directly against every downloaded filename. A broad custom pattern can remove more entries than intended, so review changes to `custom-whitelist` and the generated blacklist carefully.
 
 ## Configure Cleanuparr
 
-Use this raw URL as the custom blacklist source:
+Use the generated raw URLs as the custom blacklist and whitelist sources:
 
-`https://raw.githubusercontent.com/RileyXX/cleanuparr-custom-blacklist/main/blacklist`
+- **Blacklist:** `https://raw.githubusercontent.com/RileyXX/cleanuparr-custom-blacklist-sync/main/blacklist`
+- **Whitelist:** `https://raw.githubusercontent.com/RileyXX/cleanuparr-custom-blacklist-sync/main/whitelist`
 
-After changing the generated list, allow Cleanuparr to refresh its source or trigger its refresh mechanism if your version provides one.
+After a sync, allow Cleanuparr to refresh its sources or trigger its refresh mechanism if your version provides one.
 
 ## Private torrent recommendation
 
 If you use private trackers, configure Cleanuparr's **Malware Blocker** to ignore/skip blacklist checks for private torrents, where that option is available in your Cleanuparr version.
 
-Private tracker downloads often need to reach 100% and remain available for seeding to satisfy tracker ratio and seed-time rules. Applying filename blacklists to those downloads can interfere with completion or seeding and may put your account at risk of a hit-and-run or ratio violation. Skipping blacklist checks for private torrents helps avoid that interference.
-
-This setting is separate from the custom archive whitelist: the custom list allows common archive patterns generally, while the private-torrent setting prevents Malware Blocker from acting on private-torrent downloads based on its blacklist. Follow your tracker's rules and verify the exact setting available in your Cleanuparr version.
+Private tracker downloads often need to reach 100% and remain available for seeding to satisfy tracker ratio and seed-time rules. Applying filename blacklists to those downloads can interfere with completion or seeding and may put your account at risk of a hit-and-run or ratio violation. Follow your tracker's rules and verify the exact setting available in your Cleanuparr version.
 
 ## Workflow schedule
 
-The GitHub Actions workflow is located at:
+The workflow is `.github/workflows/sync.yml`. It runs:
 
-`.github/workflows/sync.yml`
+1. **Scheduled:** every six hours, at 17 minutes past the hour.
+2. **Manually:** from the repository's **Actions** tab, select **Sync Cleanuparr lists**, then choose **Run workflow**.
+3. **On push to `main`:** repository changes trigger a sync. A workflow commit of changed generated lists can trigger one additional run; that run exits without committing if the outputs are already current.
 
-It currently has three ways to run:
-
-1. **Scheduled:** automatically every six hours, at 17 minutes past the hour.
-2. **Manual:** from the repository's **Actions** tab, select **Sync Cleanuparr blacklist**, then choose **Run workflow**.
-3. **On push to the default branch:** a repository change also triggers the workflow. If the workflow itself commits a changed generated blacklist, that push can trigger one additional run; the next run exits without committing if the generated list is already current.
-
-The current schedule is:
+Current schedule:
 
 ```yaml
 schedule:
   - cron: "17 */6 * * *"
 ```
 
-This is GitHub Actions cron syntax. The five fields are:
+The target times are **00:17, 06:17, 12:17, and 18:17 UTC** every day. GitHub may delay scheduled runs during high-load periods.
 
-```text
-minute hour day-of-month month day-of-week
-  17    */6       *        *       *
-```
+To change the schedule, edit the cron expression in `.github/workflows/sync.yml` and commit the change. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) for syntax and scheduling caveats.
 
-So the scheduled times are **00:17, 06:17, 12:17, and 18:17 UTC** every day. GitHub's scheduled workflow times use UTC unless a timezone is explicitly configured. GitHub may delay scheduled runs during periods of high load, so these are target start times rather than a guarantee that a run starts at that exact minute.
-
-### Change how often it runs
-
-1. Open [`.github/workflows/sync.yml`](.github/workflows/sync.yml).
-2. Edit the `cron` expression under `on.schedule`.
-3. Commit the change to the repository's default branch. The updated schedule is then used for future scheduled runs.
-
-Examples (all UTC):
-
-| Desired frequency | Cron expression |
-| --- | --- |
-| Every hour | `0 * * * *` |
-| Every 3 hours | `0 */3 * * *` |
-| Every 6 hours (current) | `17 */6 * * *` |
-| Every 12 hours | `0 */12 * * *` |
-| Daily at 03:00 | `0 3 * * *` |
-| Mondays at 03:00 | `0 3 * * 1` |
-
-The minute field can be set to a value other than `0` to avoid scheduling exactly on the hour. GitHub documents a minimum scheduled interval of five minutes. See the [GitHub Actions schedule documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) for cron syntax, timezone support, and scheduling caveats.
-
-**Public repository note:** GitHub automatically disables scheduled workflows in public repositories after 60 days without repository activity. If scheduled syncing stops after a long inactive period, check the Actions tab and re-enable the workflow if GitHub has disabled it.
+**Public repository note:** GitHub may automatically disable scheduled workflows in public repositories after 60 days without repository activity. If scheduled syncing stops, check the Actions tab and re-enable the workflow if it has been disabled.
 
 ## Maintaining this repository
 
-| File | Purpose | When to edit |
+| File | Purpose | Edit it? |
 | --- | --- | --- |
-| `whitelist` | Glob patterns for upstream blacklist entries that should be excluded from the generated list. | When deliberately adding or removing an allowed pattern. |
-| `sync.py` | Downloads the upstream list, applies whitelist patterns, validates important protections, and writes the generated output. | When changing sync logic or validation. |
-| `.github/workflows/sync.yml` | Defines automatic, manual, and push triggers, plus the job that runs the sync script and commits changes. | When changing the schedule or workflow behavior. |
-| `blacklist` | Generated custom blacklist consumed by Cleanuparr. | Normally do not edit manually; it is regenerated by the workflow. |
-| `README.md` | Project documentation and maintenance instructions. | When project behavior or instructions change. |
+| `custom-whitelist` | Your custom glob rules. These filter the generated blacklist and are added to the merged whitelist. | **Yes** — this is where custom rules belong. |
+| `blacklist` | Generated upstream blacklist with matching custom entries removed. | No — generated by `sync.py`. |
+| `whitelist` | Generated merge of the official upstream whitelist and custom entries. | No — generated by `sync.py`. |
+| `sync.py` | Fetches upstream sources, applies custom rules, and writes both outputs. | Only when changing sync behavior. |
+| `.github/workflows/sync.yml` | Defines triggers, permissions, and commits generated outputs. | When changing workflow behavior. |
+| `README.md` | Project documentation. | Keep it aligned with changes. |
 
-### Updating the whitelist
+### Updating custom rules
 
-1. Edit `whitelist` and add or remove a glob pattern, with a comment explaining why it is needed.
-2. Review the pattern carefully. Remember that it matches upstream blacklist entries, not arbitrary archive contents.
-3. Commit the change. A push to the default branch starts the workflow automatically.
-4. Open the **Actions** tab and inspect the latest **Sync Cleanuparr blacklist** run. Review its log for removed entries, stale patterns, and validation errors.
-5. Check the generated `blacklist` diff to confirm that only the intended entries were removed and other protections remain.
+1. Edit `custom-whitelist`; use one glob pattern per line. Lines beginning with `#` are comments.
+2. Review each pattern. It matches upstream blacklist entries and can remove those entries from the generated blacklist.
+3. Commit the change. The push to `main` starts the workflow.
+4. Inspect the latest **Sync Cleanuparr lists** run in the Actions tab. Review removed entries and any custom rules reported as stale.
+5. Review both generated files. Confirm that the blacklist only lost intended entries and the merged whitelist contains the upstream entries plus your custom entries without duplicates.
 
-### Updating the upstream source or sync logic
+### Sync behavior and validation
 
-The upstream source is the official Cleanuparr `blacklist` file linked in [How it works](#how-it-works). If its location or format changes, update `sync.py` and review its validation assumptions. Do not weaken the safety checks just to make a sync pass; investigate unexpected upstream changes first.
+- Upstream blacklist entries retain their upstream order and spelling, except entries matching custom rules are removed.
+- The merged whitelist keeps official upstream entries first, then appends custom entries. Deduplication is case-insensitive and preserves the first occurrence's spelling and position.
+- A blacklist with fewer than 100 unique patterns, an empty upstream whitelist, or zero custom-pattern matches causes the sync to fail rather than publish outputs.
+- There is no longer a separate validation check requiring executable/script patterns to remain in the generated blacklist. The generated blacklist reflects the upstream list minus anything matched by your custom rules.
 
-If a workflow run fails, open **Actions**, select the failed run, and inspect the logs. Common causes include an upstream download problem, an upstream format/size change, or a whitelist pattern that no longer matches. Fix the underlying issue, commit the change, and run the workflow manually to verify it.
+If a workflow fails, inspect its logs. Common causes include upstream download problems, unexpected upstream changes, or custom rules that no longer match. Fix the cause, then run the workflow manually to verify the result.
 
 ## Create your own repository
 
-You can use this project as a starting point for your own custom Cleanuparr blacklist, with your own whitelist patterns and schedule. The easiest approach is to create a GitHub repository from a copy of this repository, then configure and test it before adding its raw blacklist URL to Cleanuparr.
+You can use this project as a starting point for your own custom Cleanuparr lists.
 
-### 1. Create your repository
+### 1. Create and populate the repository
 
-1. Sign in to GitHub and create a new repository under your account or organization.
-2. Give it a descriptive name, such as `my-cleanuparr-blacklist`.
-3. Choose **Public** or **Private**. A public repository makes the raw blacklist URL accessible to Cleanuparr without authentication. If you choose private, verify that your Cleanuparr setup can access the file; do not assume a private GitHub raw URL will work without credentials.
-4. Copy the files from this project into your new repository, preserving their paths:
-   - `whitelist`
+1. Create a GitHub repository under your account or organization.
+2. Choose **Public** or **Private**. A public repository makes raw files accessible to Cleanuparr without authentication. For a private repository, verify that your Cleanuparr setup supports authenticating to the raw files; do not assume it will.
+3. Copy these files and paths into your repository:
+   - `custom-whitelist`
    - `sync.py`
    - `blacklist`
+   - `whitelist`
    - `.github/workflows/sync.yml`
    - `README.md`
-   
-   You can use GitHub's **Use this template** feature only if the source repository has been configured as a template. Otherwise, use **Fork** (if enabled) or create a new repository and copy/download the files. If you fork, remember that your fork may remain linked to the original project; a separate repository is preferable if you want an independent setup.
+4. If your default branch is not `main`, update the branch filters in the workflow.
 
-### 2. Customize your whitelist
+### 2. Customize your rules
 
-Open the `whitelist` file and replace the example rules with patterns you want your own generated blacklist to exclude.
+Edit **`custom-whitelist`**, not the generated `whitelist`. Use one glob pattern per line; lines beginning with `#` are comments. The script uses Python `fnmatchcase` to match your rules against entries in the upstream Cleanuparr blacklist.
 
-- Keep one glob pattern per line.
-- Lines beginning with `#` are comments.
-- The script uses Python `fnmatchcase` matching against entries in the upstream Cleanuparr blacklist.
-- Patterns do not scan archive contents and are not evaluated directly against every downloaded filename.
-- Be conservative: every matched upstream entry is removed from the generated blacklist, so a broad pattern may disable more protection than intended.
-
-For example, a personal whitelist might contain:
+For example:
 
 ```text
-# Example only: allow these upstream blacklist patterns
+# Example only
 *.rar
 *.zip
 *.7z
 ```
 
-These are examples, not a recommendation to use these exact rules. Choose patterns based on your own requirements and understand what each one matches. Review the workflow log after the first run to see the exact upstream entries removed.
+Every matching upstream blacklist entry is removed from your generated blacklist, and each custom rule is included in the merged whitelist. Be conservative: a broad pattern can disable more blacklist coverage than intended.
 
-### 3. Review the sync script's safety checks
+### 3. Review workflow permissions and schedule
 
-Before relying on the automation, inspect `sync.py`. This copy includes validation assumptions designed for this repository, including a minimum upstream entry count, a requirement that at least one whitelist pattern matches, and checks that selected executable/script patterns remain blocked.
+Review `.github/workflows/sync.yml`:
 
-If you customize the rules for a different purpose, decide whether those checks still make sense. Do not remove safety checks casually. In particular, keep protections for executable and script types unless you have a well-understood reason and accept the risk. If you change the upstream source, update the source URL and any related validation to match its format.
+- Change the cron expression if you want a different schedule.
+- Ensure the push branch filter matches your default branch.
+- Keep `permissions: contents: write`, which is needed for the workflow to commit generated files.
 
-### 4. Set your schedule and workflow permissions
+In GitHub, check **Settings → Actions → General → Workflow permissions**. The workflow must be allowed to write repository contents. Do not grant broader permissions than necessary.
 
-Open `.github/workflows/sync.yml` and review:
+### 4. Run and verify the first sync
 
-- The `schedule` cron expression (see [Workflow schedule](#workflow-schedule)).
-- The `push` branch filter. Change `main` if your repository uses a different default branch.
-- The workflow's `permissions`. It needs `contents: write` to commit an updated generated blacklist back to the repository.
+1. Commit the files to your default branch.
+2. Open **Actions** and select **Sync Cleanuparr lists**.
+3. Enable workflows if GitHub prompts you to.
+4. Run the workflow manually or let the push trigger start it.
+5. Inspect the logs and review both generated `blacklist` and `whitelist` files.
+6. Confirm that only intended blacklist entries were removed and that the final whitelist includes upstream and custom patterns without duplicates.
 
-In your repository's GitHub settings, check **Settings → Actions → General → Workflow permissions**. The workflow must be allowed to write repository contents. If your organization restricts workflow permissions, an administrator may need to permit this. Do not grant broader permissions than necessary.
+Do not configure Cleanuparr to use the generated files until you have reviewed the first successful output.
 
-### 5. Run and verify the first sync
+### 5. Configure Cleanuparr
 
-1. Commit the files to your new repository's default branch.
-2. Open **Actions** and select **Sync Cleanuparr blacklist**.
-3. If prompted, enable workflows for the repository.
-4. Run the workflow manually, or let the push trigger start it.
-5. Open the run and inspect the logs. Confirm that the upstream source was fetched, the whitelist rules matched what you expected, and validation passed.
-6. Review the generated `blacklist` file in your repository. Confirm that the intended patterns were removed and unrelated upstream protections remain.
-7. If the workflow cannot push its generated file, recheck the repository's workflow permissions and the `contents: write` permission in the workflow.
+Use the raw file URLs for your repository:
 
-Do not configure Cleanuparr to use the new list until you have reviewed the first successful generated output.
+```text
+https://raw.githubusercontent.com/YOUR-USERNAME/YOUR-REPOSITORY/YOUR-BRANCH/blacklist
+https://raw.githubusercontent.com/YOUR-USERNAME/YOUR-REPOSITORY/YOUR-BRANCH/whitelist
+```
 
-### 6. Point Cleanuparr at your own raw file
+Replace the placeholders with your GitHub owner, repository, and branch. Never put a personal access token directly in a URL that may be logged or shared.
 
-The raw URL follows this format:
+### 6. Maintain your copy
 
-`https://raw.githubusercontent.com/YOUR-USERNAME/YOUR-REPOSITORY/YOUR-BRANCH/blacklist`
-
-Replace the placeholders with your GitHub owner, repository name, and branch (commonly `main`). Use this URL as the custom blacklist source in Cleanuparr. If the repository is private, make sure you have a supported and secure way for Cleanuparr to authenticate; never put a personal access token directly in a URL that may be logged or shared.
-
-### 7. Keep it maintained
-
-After setup:
-
-- GitHub Actions refreshes the list according to your cron schedule.
-- Check the Actions tab occasionally for failed or disabled scheduled runs.
-- Review changes to your `whitelist` and `sync.py` just as carefully as changes to the upstream blacklist.
-- Revisit your rules when your needs change. Remove patterns you no longer need.
-- Keep this README accurate if you change the workflow, source, script behavior, or file layout.
-
-A copied repository does not automatically receive future improvements made to this original project. You are responsible for maintaining your own copy and reviewing upstream Cleanuparr changes.
+Check Actions for failed or disabled runs, review changes to your custom rules and generated files, and update your documentation when you change the script or workflow. A copied repository does not automatically receive future improvements made to this original project.
 
 ## Security notes and limitations
 
 - Allowing an archive extension does **not** make the archive or its contents safe.
-- This blacklist is based on filename patterns; it is not antivirus software and does not inspect archive contents.
+- These lists are based on filename patterns; they are not antivirus software and do not inspect archive contents.
 - A malicious file hidden inside an allowed archive may be extracted by Unpackerr and is not guaranteed to be detected or removed by Cleanuparr.
 - Do not execute files extracted from untrusted downloads. Use appropriate endpoint protection or a separate malware-scanning process if you need content-level scanning.
-- Only download from sources you trust. This project does not whitelist executables, scripts, disk images, or generic numbered files.
-- This is a community-maintained customization. Review changes to the upstream list and this repository before relying on them.
+- Removing the executable/script safety check means the sync script no longer independently verifies those entries. They remain blocked only if the upstream blacklist includes them and no custom rule removes them.
+- This is a community-maintained customization. Review upstream and repository changes before relying on them.
