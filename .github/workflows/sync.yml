@@ -1,0 +1,41 @@
+name: Sync Cleanuparr blacklist
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-cleanuparr-blacklist
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Generate custom blacklist
+        run: python sync.py
+
+      - name: Commit updated blacklist
+        run: |
+          if git diff --quiet -- blacklist; then
+            echo "Blacklist is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add blacklist
+          git commit -m "Update generated Cleanuparr blacklist"
+          git push
