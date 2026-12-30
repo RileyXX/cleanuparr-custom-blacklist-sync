@@ -1,6 +1,6 @@
 # Cleanuparr custom blacklist
 
-A community-maintained Cleanuparr blacklist that allows selected common archive formats through Malware Blocker for Unpackerr, while retaining the rest of Cleanuparr's upstream blacklist and syncing upstream changes automatically.
+A community-maintained Cleanuparr blacklist that allows selected common archive formats through Cleanuparr's Malware Blocker for Unpackerr, while retaining the rest of Cleanuparr's upstream blacklist and syncing upstream changes automatically.
 
 This is not an official Cleanuparr project, and allowing an archive format does not make an archive or its contents safe.
 
