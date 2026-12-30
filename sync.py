@@ -20,7 +20,7 @@ WHITELIST_OUTPUT_PATH = ROOT / "whitelist"
 def fetch_text(url: str) -> str:
     request = Request(
         url,
-        headers={"User-Agent": "RileyXX-Cleanuparr-Custom-Lists/1.0"},
+        headers={"User-Agent": "Cleanuparr-Custom-Lists-Sync/1.0"},
     )
     with urlopen(request, timeout=30) as response:
         return response.read().decode("utf-8")
