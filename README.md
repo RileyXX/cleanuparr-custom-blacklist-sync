@@ -14,16 +14,17 @@ It is community-maintained and is not an official Cleanuparr release.
 
 ## Whitelisted archive patterns
 
-The whitelist supports glob matching against entries in the upstream blacklist:
+The whitelist is deliberately limited to common archive formats:
 
-- `*.r[0-9]` — legacy RAR volume patterns such as `.r0` through `.r9`.
-- `*.r[0-9][0-9]` — legacy RAR volume patterns such as `.r00` through `.r99`.
-- `*.z[0-9][0-9]` — split ZIP volume patterns such as `.z00` through `.z99`.
-- `*.rar`, `*.zip`, and `*.zipx` — the corresponding archive filename extensions.
+- RAR: `*.rar`, legacy `.r0`-`.r9` and `.r00`-`.r99` volume patterns.
+- ZIP/ZIPX: `*.zip`, `*.zipx`, and legacy `.z00`-`.z99` volume patterns.
+- 7-Zip: `*.7z` and numbered split volumes such as `.7z.001` and `.7z.002`.
 
 Modern multipart RAR names such as `.part01.rar` and `.part001.rar` end in
-`.rar`, so they are covered by `*.rar`. The rules do not add broad exceptions
-for generic numbered extensions such as `.001`, or for 7z archives.
+`.rar`, so they are covered. The 7z split-volume rule matches three-digit
+volume suffixes in upstream blacklist entries. Generic numbered files such
+as `.001`, ISO/IMG images, executables, scripts, and less common archive
+formats remain blocked.
 
 The sync script checks that common executable/script protections
 (`*.exe`, `*.bat`, `*.cmd`, `*.ps1`, `*.scr`, and `*.lnk`) remain in
